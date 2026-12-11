@@ -34,10 +34,12 @@ def worm(name, m, q, starts, L, shaft_d, mats, shaft_L=(0.0, 0.0), location=(0, 
 
 
 def bevel_gear(name, N, m, delta, F, mats, spiral=0.0, depth=2.0, location=(0, 0, 0),
-               phi_deg=20.0):
+               phi_deg=20.0, trace_radius=0.0):
     """The toothed shell of a bevel gear, apex at the object origin, see
-    `geometry.bevel_gear`; the body under it is built separately."""
-    verts, faces, tags = geo.bevel_gear(N, m, delta, F, phi_deg, spiral, depth)
+    `geometry.bevel_gear` (trace_radius makes a Zerol gear); the body under it is built
+    separately."""
+    verts, faces, tags = geo.bevel_gear(N, m, delta, F, phi_deg, spiral, depth,
+                                        trace_radius=trace_radius)
     return tagged_object(name, verts, faces, tags, mats, location, smooth_angle=30)
 
 

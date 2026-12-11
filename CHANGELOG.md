@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.0] - 2026-11-06
+
+### Added
+
+- `geometry.bevel_gear(..., trace_radius=R)` and `gears.bevel_gear`: a circular tooth trace
+  of a face-mill cutter of radius R, tangent to the generator at mid face; with no spiral
+  angle it is a Zerol gear. `geometry.arc_trace` gives its polar angle.
+- `geometry.enveloped_pinion`: the pinion a ring gear cuts as the pair turns, on any axis
+  (a hypoid pinion offset from the ring's axis), as an outer radius over (theta, z) for
+  `radial_solid`.
+
 ## [0.6.0] - 2026-11-06
 
 ### Added

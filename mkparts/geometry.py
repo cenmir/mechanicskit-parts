@@ -443,7 +443,8 @@ def worm(m, q, starts, L, shaft_d, shaft_L=(0.0, 0.0), phi_deg=20.0, n_theta=400
     return radial_solid(th, z, r)
 
 
-def bevel_gear(N, m, delta_deg, F, phi_deg=20.0, spiral_deg=0.0, depth=2.0, n_rho=24):
+def bevel_gear(N, m, delta_deg, F, phi_deg=20.0, spiral_deg=0.0, depth=2.0, n_rho=24,
+               trace_radius=0.0):
     """Toothed shell of a bevel gear: N teeth, module m at the back (outer) end, pitch cone
     angle delta, face width F along the cone, spiral angle `spiral_deg` at mid face (0 is
     a straight bevel gear; positive is right-hand).
@@ -453,8 +454,11 @@ def bevel_gear(N, m, delta_deg, F, phi_deg=20.0, spiral_deg=0.0, depth=2.0, n_rh
     approximation), scaled by rho/A0, set out along the normal to the pitch cone, so every
     tooth line runs to the apex. The teeth stand on a shell `depth` modules deep below the
     root; the body under it (hub, web, bore) is a separate part: see `bevel_point`.
-    A spiral tooth follows a logarithmic spiral on the pitch cone. Returns vertices, faces
-    and tags ('outer' teeth, 'inner' underside, 'end' back and front cones).
+    A spiral tooth follows a logarithmic spiral on the pitch cone. A nonzero `trace_radius`
+    (mm, signed like the hand) adds the circular arc of a face-mill cutter of that radius in
+    the crown gear's plane, tangent to the generator at mid face: with spiral_deg = 0 it is a
+    Zerol gear, curved but with zero spiral angle at mid face. Returns vertices, faces and
+    tags ('outer' teeth, 'inner' underside, 'end' back and front cones).
     """
     d = np.radians(delta_deg)
     A0 = m*N/2/np.sin(d)                                          # outer cone distance
@@ -473,8 +477,61 @@ def bevel_gear(N, m, delta_deg, F, phi_deg=20.0, spiral_deg=0.0, depth=2.0, n_rh
     a = np.arctan2(verts[:, 1], verts[:, 0])
     hh, rr = np.hypot(verts[:, 0], verts[:, 1]) - R0, verts[:, 2]
     a = a + np.tan(np.radians(spiral_deg))*np.log(rr/(A0 - F/2))/np.sin(d)
+    if trace_radius:
+        a = a + arc_trace(rr, A0 - F/2, trace_radius)/np.sin(d)
     verts = bevel_point(rr, hh*rr/A0, a, d)
     return verts, faces, tags
+
+
+def arc_trace(rho, rho_m, R):
+    """Polar angle in the crown gear's plane of a circular tooth trace of radius R (signed)
+    that touches the generator theta = 0 at the cone distance rho_m: the trace of a
+    face-mill cutter, at the cone distances rho."""
+    Ra = abs(R)
+    t = np.linspace(-np.pi/2, np.pi/2, 2001)
+    x, y = rho_m + Ra*np.sin(t), Ra*(1 - np.cos(t))
+    return np.sign(R)*np.interp(rho, np.hypot(x, y), np.arctan2(y, x))
+
+
+def enveloped_pinion(ring_pts, N1, N2, origin, z_range, r_max, n_pose=160, n_th=240,
+                     n_s=60, clearance=0.05):
+    """The pinion that a ring gear cuts as the pair turns, for any position of the pinion's
+    axis, so also a hypoid pinion on an axis offset from the ring's.
+
+    The ring turns about +z with its apex at the origin; `ring_pts` (k, 3) are points on its
+    tooth surfaces (teeth and root lands), dense along the face. The pinion's axis runs
+    along +x through `origin`, the pinion on its +x side, and turns by a N2/N1 when the ring
+    turns by a. In the pinion's own frame (z along its axis, x towards -z of the world at
+    angle zero, the frame of a `blender.pivot` with rot = (0, pi/2, angle)) every ring point
+    the turning sweeps past caps the pinion's radius at its (theta, z); one ring pitch of
+    poses, folded onto one pinion pitch, covers every tooth. The face is `z_range`, which
+    the ring's face must span. Returns theta (n_th,) over one pitch, z (n_s,) and the
+    tooth's outer radius (n_th, n_s), less `clearance`; tile it N1 times for radial_solid.
+    """
+    p = np.asarray(ring_pts, float)
+    o = np.asarray(origin, float)
+    zlo, zhi = z_range
+    pitch = 2*np.pi/N1
+    env = np.full((n_th, n_s), np.inf)
+    for ak in np.arange(n_pose)*2*np.pi/N2/n_pose:
+        c, s = np.cos(ak), np.sin(ak)
+        d = np.c_[c*p[:, 0] - s*p[:, 1], s*p[:, 0] + c*p[:, 1], p[:, 2]] - o
+        lx, ly, lz = -d[:, 2], d[:, 1], d[:, 0]
+        r = np.hypot(lx, ly)
+        k = (r < r_max) & (lz >= zlo) & (lz < zhi)
+        th = np.mod(np.arctan2(ly[k], lx[k]) - ak*N2/N1, pitch)
+        i = np.minimum((th/pitch*n_th).astype(int), n_th - 1)
+        j = np.minimum(((lz[k] - zlo)/(zhi - zlo)*n_s).astype(int), n_s - 1)
+        np.minimum.at(env, (i, j), r[k])
+    th = (np.arange(n_th) + 0.5)*pitch/n_th
+    for k in range(n_s):                              # the odd empty bin: periodic fill
+        col, ok = env[:, k], np.isfinite(env[:, k])
+        col[~ok] = np.interp(th[~ok], th[ok], col[ok], period=pitch)
+    # a bin the sampling missed shows as a spike; a running minimum over three bins
+    # removes it and thins the tooth by a fraction of a bin
+    env = np.minimum(env, np.minimum(np.roll(env, 1, 0), np.roll(env, -1, 0)))
+    z = zlo + (np.arange(n_s) + 0.5)*(zhi - zlo)/n_s
+    return th, z, np.minimum(env - clearance, r_max)
 
 
 def bevel_point(rho, h, theta, delta):
